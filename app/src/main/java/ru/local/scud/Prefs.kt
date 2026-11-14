@@ -19,6 +19,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat(KEY_CAL, 1.0f)
         set(v) = sp.edit().putFloat(KEY_CAL, v.coerceIn(0.5f, 1.5f)).apply()
 
+    /** Speak the recognized name; toggled by the icon in the top bar of MainActivity. */
+    var voiceEnabled: Boolean
+        get() = sp.getBoolean(KEY_VOICE, true)
+        set(v) = sp.edit().putBoolean(KEY_VOICE, v).apply()
+
     val rawThreshold: Float get() = thresholdPct / 100f
 
     companion object {
@@ -27,5 +32,6 @@ class Prefs(context: Context) {
         private const val NAME = "scud"
         private const val KEY_THRESHOLD = "threshold_pct"
         private const val KEY_CAL = "cal_coef"
+        private const val KEY_VOICE = "voice_enabled"
     }
 }

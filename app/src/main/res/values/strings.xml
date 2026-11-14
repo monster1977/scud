@@ -32,6 +32,11 @@
     <string name="capture_max_fmt">Максимум %1$d снимков</string>
     <string name="capture_saved_fmt">Добавлено: %1$s (%2$d фото)</string>
     <string name="name_empty">Укажите имя</string>
+    <string name="voice_toggle">Озвучивание</string>
+    <string name="voice_on">Озвучивание включено</string>
+    <string name="voice_off">Озвучивание выключено</string>
+    <string name="voice_engine_fmt">голосовой движок: %1$s</string>
+    <string name="voice_unavailable_fmt">Озвучивание включено, но голос недоступен: %1$s</string>
     <string name="app_version_fmt">Версия: %1$s (сборка %2$d)</string>
     <string name="db_path">Папка базы: %1$s</string>
     <string name="confidence_fmt">Уверенность: %1$d%%</string>

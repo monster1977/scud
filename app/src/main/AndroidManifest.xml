@@ -6,6 +6,13 @@
         android:name="android.hardware.camera.front"
         android:required="false" />
 
+    <!-- Android 11+ hides other packages unless the TTS engine is declared here. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".ScudApp"
         android:allowBackup="true"

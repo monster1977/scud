@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Size
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -23,6 +26,17 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private val viewModel: MatchViewModel by viewModels()
+    private val prefs by lazy { Prefs(this) }
+    private var voiceItem: MenuItem? = null
+
+    /** TTS engine is bound only when voice output has been used in this session. */
+    private var voiceStarted = false
+    private val voice: ru.local.scud.voice.VoiceAnnouncer by lazy {
+        voiceStarted = true
+        ru.local.scud.voice.VoiceAnnouncer(this) { problem ->
+            runOnUiThread { Toast.makeText(this, problem, Toast.LENGTH_LONG).show() }
+        }
+    }
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -43,6 +57,8 @@ class MainActivity : AppCompatActivity() {
             startActivity(android.content.Intent(this, SettingsActivity::class.java))
         }
 
+        if (prefs.voiceEnabled) ensureVoice()
+
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
         ) {
@@ -62,6 +78,52 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.reloadIndex() // pick up DB changes made in Settings
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.main_menu, menu)
+        voiceItem = menu.findItem(R.id.voiceToggle)
+        applyVoiceIcon()
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId != R.id.voiceToggle) return super.onOptionsItemSelected(item)
+        prefs.voiceEnabled = !prefs.voiceEnabled
+        if (prefs.voiceEnabled) {
+            ensureVoice().sayNow(getString(R.string.voice_on)) // bind the engine and confirm by voice
+        } else if (voiceStarted) {
+            voice.stopSpeaking()
+        }
+        applyVoiceIcon()
+        Toast.makeText(this, voiceToastMessage(), Toast.LENGTH_LONG).show()
+        return true
+    }
+
+    private fun applyVoiceIcon() {
+        val item = voiceItem ?: return
+        item.setIcon(if (prefs.voiceEnabled) R.drawable.ic_voice_on else R.drawable.ic_voice_off)
+        item.setTitle(
+            if (prefs.voiceEnabled) {
+                getString(R.string.voice_on)
+            } else {
+                getString(R.string.voice_off)
+            },
+        )
+    }
+
+    private fun voiceToastMessage(): String {
+        if (!prefs.voiceEnabled) return getString(R.string.voice_off)
+        val error = voice.availabilityError()
+        if (error != null) return getString(R.string.voice_unavailable_fmt, error)
+        return getString(R.string.voice_on) + " · " + getString(R.string.voice_engine_fmt, voice.engineLanguage())
+    }
+
+    private fun ensureVoice(): ru.local.scud.voice.VoiceAnnouncer = voice
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (voiceStarted) voice.shutdown()
     }
 
     private fun startCamera() {
@@ -99,6 +161,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(state: MatchState) {
+        if (prefs.voiceEnabled) {
+            if (state.status == RecognitionStatus.MATCHED) {
+                ensureVoice().announce(state.name)
+            } else if (voiceStarted) {
+                voice.personLost() // the next person in frame is announced right away
+            }
+        }
         binding.matchName.text = when (state.status) {
             RecognitionStatus.MATCHED -> state.name
             else -> ""
