@@ -32,6 +32,11 @@
             android:exported="false"
             android:parentActivityName=".SettingsActivity"
             android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".PersonListActivity"
+            android:exported="false"
+            android:parentActivityName=".SettingsActivity" />
     </application>
 
 </manifest>

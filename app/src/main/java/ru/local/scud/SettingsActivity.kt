@@ -71,6 +71,9 @@ class SettingsActivity : AppCompatActivity() {
         })
 
         binding.addPersonButton.setOnClickListener { showAddPersonDialog() }
+        binding.editDbButton.setOnClickListener {
+            startActivity(Intent(this, PersonListActivity::class.java))
+        }
         binding.importButton.setOnClickListener {
             treeLauncher.launch(null)
         }

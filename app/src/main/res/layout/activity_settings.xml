@@ -49,6 +49,13 @@
             android:text="@string/add_person_btn" />
 
         <Button
+            android:id="@+id/editDbButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/edit_db_btn" />
+
+        <Button
             android:id="@+id/importButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -11,6 +11,17 @@
     <string name="import_btn">Импорт эталонов из папки…</string>
     <string name="reindex_btn">Пересканировать базу</string>
     <string name="add_person_btn">Добавить человека…</string>
+    <string name="edit_db_btn">Редактировать базу лиц…</string>
+    <string name="rename_btn">Переименовать</string>
+    <string name="delete_btn">Удалить</string>
+    <string name="person_count_fmt">%1$d эталон. фото</string>
+    <string name="db_empty">База пуста — добавьте человека</string>
+    <string name="delete_person_title">Удалить %1$s?</string>
+    <string name="delete_person_msg">Папка со всеми эталонными фото (%1$d шт.) будет удалена безвозвратно.</string>
+    <string name="rename_person_title">Переименовать человека</string>
+    <string name="person_exists_fmt">«%1$s» уже существует</string>
+    <string name="person_deleted_fmt">%1$s удалён</string>
+    <string name="person_renamed_fmt">%1$s → %2$s</string>
     <string name="add_person_title">Имя человека</string>
     <string name="add_person_hint">Имя Фамилия</string>
     <string name="capture_name_fmt">Добавляем: %1$s</string>
