@@ -3,11 +3,16 @@ package ru.local.scud.voice
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import java.util.Locale
 
 /**
- * Speaks the recognized person's name through the system TTS engine.
+ * Speaks the recognized person's name through a system TTS engine.
+ *
+ * [enginePackage] pins one engine (its package name, e.g. "tts.smartvoice") — offline engines
+ * must be pinned because the framework otherwise stays on the vendor default. Null/empty uses
+ * the system default engine.
  *
  * Announcement policy: a name is spoken once; the same name is repeated only after
  * [REPEAT_COOLDOWN_MS], while [personLost] (nobody recognized) arms the next sighting
@@ -15,10 +20,16 @@ import java.util.Locale
  */
 class VoiceAnnouncer(
     context: Context,
+    val enginePackage: String? = null,
+    requestedVoice: String? = null,
     private val onProblem: (String) -> Unit = {},
+    private val onVoiceApplied: (String) -> Unit = {},
 ) {
 
     private val appContext = context.applicationContext
+
+    /** Voice actually requested by the user (Settings), null = engine chooses. */
+    val requestedVoice: String? = requestedVoice?.takeIf { it.isNotBlank() }
 
     private var engine: TextToSpeech? = null
     private var ready = false
@@ -34,23 +45,32 @@ class VoiceAnnouncer(
     private var pendingSay: String? = null
 
     init {
-        engine = TextToSpeech(appContext) { status ->
-            if (status != TextToSpeech.SUCCESS) {
-                engineError = "голосовой движок не подключен (status $status)"
-                Log.w(TAG, engineError!!)
-                return@TextToSpeech
-            }
-            val tts = engine ?: return@TextToSpeech
-            pickLanguage(tts)
-            if (language != null) pickVoice(tts)
-            tts.setSpeechRate(1.0f)
-            tts.setPitch(1.0f)
-            tts.setOnUtteranceProgressListener(progressListener())
-            ready = language != null
-            if (language == null) engineError = "у движка нет русской озвучки"
-            Log.i(TAG, "TTS ready, language=$language, voice=$voiceName")
-            flushPendingSay(tts)
+        val listener = TextToSpeech.OnInitListener { status -> onEngineReady(status) }
+        engine = if (enginePackage.isNullOrEmpty()) {
+            TextToSpeech(appContext, listener)
+        } else {
+            TextToSpeech(appContext, listener, enginePackage)
         }
+    }
+
+    private fun onEngineReady(status: Int) {
+        if (status != TextToSpeech.SUCCESS) {
+            engineError = "голосовой движок не подключен (status $status)"
+            Log.w(TAG, "$engineError, requested engine=$enginePackage")
+            return
+        }
+        val tts = engine ?: return
+        Log.i(TAG, "engine requested=${enginePackage ?: "системный"}, system default=${tts.defaultEngine}")
+        pickLanguage(tts)
+        if (language != null) pickVoice(tts)
+        tts.setSpeechRate(1.0f)
+        tts.setPitch(1.0f)
+        tts.setOnUtteranceProgressListener(progressListener())
+        ready = language != null
+        if (language == null) engineError = "у движка нет русской озвучки"
+        else onVoiceApplied(engineLanguage())
+        Log.i(TAG, "TTS ready, language=$language, voice=$voiceName")
+        flushPendingSay(tts)
     }
 
     /**
@@ -60,11 +80,11 @@ class VoiceAnnouncer(
      */
     private fun progressListener() = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {
-            Log.d(TAG, "utterance $utteranceId started")
+            Log.i(TAG, "utterance $utteranceId started")
         }
 
         override fun onDone(utteranceId: String?) {
-            Log.d(TAG, "utterance $utteranceId done")
+            Log.i(TAG, "utterance $utteranceId done")
             problemReported = false
         }
 
@@ -115,17 +135,39 @@ class VoiceAnnouncer(
     /** Prefer an offline voice: server voices fail synthesis when the network is down. */
     private fun pickVoice(tts: TextToSpeech) {
         val locale = language ?: return
-        val candidates = try {
-            tts.voices.filter { it.locale.language == locale.language && !it.isNetworkConnectionRequired }
+        val all = try {
+            tts.voices.filter { it.locale.language == locale.language }
         } catch (t: Throwable) {
             Log.w(TAG, "cannot list voices", t)
             return
         }
-        if (candidates.isEmpty()) {
+        Log.i(
+            TAG,
+            "voices for ${locale.language}: " +
+                all.joinToString { "${it.name}(offline=${!it.isNetworkConnectionRequired},quality=${it.quality})" },
+        )
+
+        val requested = requestedVoice
+        if (requested != null) {
+            val wanted = all.firstOrNull { it.name == requested }
+            if (wanted != null) {
+                if (tts.setVoice(wanted) == TextToSpeech.SUCCESS) {
+                    voiceName = wanted.name
+                    return
+                }
+                Log.w(TAG, "setVoice($requested) rejected, falling back to the best offline voice")
+            } else {
+                Log.w(TAG, "voice '$requested' is not offered by this engine")
+            }
+        }
+
+        val offline = all.filter { !it.isNetworkConnectionRequired }
+        if (offline.isEmpty()) {
             Log.w(TAG, "no offline voice for ${locale.language}; engine default is used")
             return
         }
-        val best = candidates.minByOrNull { it.latency }
+        // Prefer the highest quality, then the lowest latency.
+        val best = offline.maxWithOrNull(compareBy<Voice>({ it.quality }, { -it.latency }))
         if (best != null && tts.setVoice(best) == TextToSpeech.SUCCESS) {
             voiceName = best.name
         } else {
@@ -177,13 +219,13 @@ class VoiceAnnouncer(
     }
 
     private fun speakNow(tts: TextToSpeech, text: String) {
-        val result = tts.speak(
-            speechText(text),
-            TextToSpeech.QUEUE_FLUSH,
-            null,
-            "scud-say-${System.currentTimeMillis()}",
-        )
-        if (result != TextToSpeech.SUCCESS) Log.w(TAG, "sayNow failed with code $result")
+        val prepared = speechText(text)
+        val result = tts.speak(prepared, TextToSpeech.QUEUE_FLUSH, null, "scud-say-${System.currentTimeMillis()}")
+        if (result != TextToSpeech.SUCCESS) {
+            Log.w(TAG, "sayNow('$prepared') rejected with code $result")
+        } else {
+            Log.i(TAG, "sayNow queued '$prepared'")
+        }
     }
 
     /** Nobody is recognized now: the next recognized person is announced at once. */
@@ -214,10 +256,21 @@ class VoiceAnnouncer(
     }
 
     fun shutdown() {
-        engine?.stop()
-        engine?.shutdown()
+        val tts = engine ?: return
         engine = null
         ready = false
+        tts.stop()
+        tts.shutdown()
+    }
+
+    /** Frees the engine after [delayMs] (0 = now); used by the Settings voice preview. */
+    fun shutdownDelayed(delayMs: Long) {
+        if (engine == null) return
+        if (delayMs <= 0L) {
+            shutdown()
+            return
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ shutdown() }, delayMs)
     }
 
     private companion object {

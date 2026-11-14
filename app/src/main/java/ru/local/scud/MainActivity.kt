@@ -29,12 +29,33 @@ class MainActivity : AppCompatActivity() {
     private val prefs by lazy { Prefs(this) }
     private var voiceItem: MenuItem? = null
 
-    /** TTS engine is bound only when voice output has been used in this session. */
+    /** TTS is bound lazily and only while voice output is used in this session. */
     private var voiceStarted = false
-    private val voice: ru.local.scud.voice.VoiceAnnouncer by lazy {
-        voiceStarted = true
-        ru.local.scud.voice.VoiceAnnouncer(this) { problem ->
+    private var voice: ru.local.scud.voice.VoiceAnnouncer? = null
+
+    private fun ensureVoice(): ru.local.scud.voice.VoiceAnnouncer {
+        voice?.let { return it }
+        return ru.local.scud.voice.VoiceAnnouncer(
+            this,
+            prefs.voiceEnginePackage.ifEmpty { null },
+            prefs.voiceName.ifEmpty { null },
+        ) { problem ->
             runOnUiThread { Toast.makeText(this, problem, Toast.LENGTH_LONG).show() }
+        }.also {
+            voice = it
+            voiceStarted = true
+        }
+    }
+
+    /** Rebind when the engine or voice chosen in Settings differs from the bound one. */
+    private fun syncVoiceEngine() {
+        val current = voice ?: return
+        val wantedEngine = prefs.voiceEnginePackage.ifEmpty { null }
+        val wantedVoice = prefs.voiceName.ifEmpty { null }
+        if (current.enginePackage != wantedEngine || current.requestedVoice != wantedVoice) {
+            current.shutdown()
+            voice = null
+            if (prefs.voiceEnabled) ensureVoice()
         }
     }
 
@@ -78,6 +99,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.reloadIndex() // pick up DB changes made in Settings
+        syncVoiceEngine() // pick up a TTS engine chosen in Settings
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -93,7 +115,7 @@ class MainActivity : AppCompatActivity() {
         if (prefs.voiceEnabled) {
             ensureVoice().sayNow(getString(R.string.voice_on)) // bind the engine and confirm by voice
         } else if (voiceStarted) {
-            voice.stopSpeaking()
+            voice?.stopSpeaking()
         }
         applyVoiceIcon()
         Toast.makeText(this, voiceToastMessage(), Toast.LENGTH_LONG).show()
@@ -114,16 +136,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun voiceToastMessage(): String {
         if (!prefs.voiceEnabled) return getString(R.string.voice_off)
-        val error = voice.availabilityError()
+        val announcer = ensureVoice()
+        val error = announcer.availabilityError()
         if (error != null) return getString(R.string.voice_unavailable_fmt, error)
-        return getString(R.string.voice_on) + " · " + getString(R.string.voice_engine_fmt, voice.engineLanguage())
+        return getString(R.string.voice_on) + " · " +
+            getString(R.string.voice_engine_fmt, announcer.engineLanguage())
     }
-
-    private fun ensureVoice(): ru.local.scud.voice.VoiceAnnouncer = voice
 
     override fun onDestroy() {
         super.onDestroy()
-        if (voiceStarted) voice.shutdown()
+        voice?.shutdown()
     }
 
     private fun startCamera() {
@@ -165,7 +187,7 @@ class MainActivity : AppCompatActivity() {
             if (state.status == RecognitionStatus.MATCHED) {
                 ensureVoice().announce(state.name)
             } else if (voiceStarted) {
-                voice.personLost() // the next person in frame is announced right away
+                voice?.personLost() // the next person in frame is announced right away
             }
         }
         binding.matchName.text = when (state.status) {

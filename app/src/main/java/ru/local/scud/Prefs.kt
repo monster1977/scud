@@ -24,6 +24,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_VOICE, true)
         set(v) = sp.edit().putBoolean(KEY_VOICE, v).apply()
 
+    /** TTS engine package to bind to; empty means the system default engine. */
+    var voiceEnginePackage: String
+        get() = sp.getString(KEY_VOICE_ENGINE, "") ?: ""
+        set(v) = sp.edit().putString(KEY_VOICE_ENGINE, v).apply()
+
+    /** Voice offered by the chosen engine; empty means "best offline voice of the engine". */
+    var voiceName: String
+        get() = sp.getString(KEY_VOICE_NAME, "") ?: ""
+        set(v) = sp.edit().putString(KEY_VOICE_NAME, v).apply()
+
     val rawThreshold: Float get() = thresholdPct / 100f
 
     companion object {
@@ -33,5 +43,7 @@ class Prefs(context: Context) {
         private const val KEY_THRESHOLD = "threshold_pct"
         private const val KEY_CAL = "cal_coef"
         private const val KEY_VOICE = "voice_enabled"
+        private const val KEY_VOICE_ENGINE = "voice_engine_package"
+        private const val KEY_VOICE_NAME = "voice_name"
     }
 }

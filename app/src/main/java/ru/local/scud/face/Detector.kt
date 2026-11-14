@@ -7,6 +7,7 @@ import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageProxy
 
 /** ML Kit wrapper: detects the single best (largest) face with full landmarks. */
@@ -21,6 +22,8 @@ class Detector {
     )
 
     /** Detects on a live camera frame; landmarks are in display-rotated space. */
+    // ImageProxy.image is an experimental CameraX API; the marker silences the opt-in check.
+    @androidx.annotation.OptIn(markerClass = [ExperimentalGetImage::class])
     fun detectBest(image: ImageProxy): Face? {
         val frame = image.image ?: return null
         val input = InputImage.fromMediaImage(frame, image.imageInfo.rotationDegrees)
