@@ -1,5 +1,42 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
 
+// ---------------------------------------------------------------------------
+// Version bookkeeping. ./gradlew release stamps these two values.
+//   versionName = MAJOR.MINOR (single-digit MINOR), versionCode = MAJOR*10 + MINOR
+//   0.1 -> 1, 0.5 -> 5, 0.6 -> 6, 1.0 -> 10; every release is tagged v<versionName>.
+// ---------------------------------------------------------------------------
+ext {
+    releasedVersionName = '0.5'
+    releasedVersionCode = 5
+}
+
+def versionCodeFor = { String name ->
+    def m = name =~ /^([0-9]+)\.([0-9])$/
+    if (!m.matches()) {
+        throw new GradleException(
+            "versionName must be MAJOR.MINOR with MINOR 0..9 (for example 0.6), got '$name'")
+    }
+    return (m.group(1) as int) * 10 + (m.group(2) as int)
+}
+
+// -PversionName=0.6 builds this invocation with the new version; without it the
+// last released version from ext{} above is used.
+def requestedVersionName = providers.gradleProperty('versionName').getOrNull()
+def releaseVersionName = requestedVersionName ?: ext.releasedVersionName
+def releaseVersionCode = requestedVersionName ? versionCodeFor(requestedVersionName) : ext.releasedVersionCode
+
+def flagOn = { String name -> providers.gradleProperty(name).getOrNull() == 'true' }
+
+def runGit = { List<?> args ->
+    def command = ['git'] + args.collect { it.toString() }
+    def proc = new ProcessBuilder(command)
+        .directory(rootDir)
+        .redirectErrorStream(true)
+        .start()
+    def output = proc.inputStream.getText('UTF-8').trim()
+    return [proc.waitFor(), output]
+}
+
 android {
     namespace 'ru.local.scud'
     compileSdk 34
@@ -7,8 +44,8 @@ android {
         applicationId 'ru.local.scud'
         minSdk 24   // Android 7.0 (Nougat) and above
         targetSdk 34
-        versionCode 5      // monotonic build number: 0.1->1 … 0.5->5, 1.0->10
-        versionName '0.5'  // user-visible version, see CHANGELOG.md and git tags
+        versionCode releaseVersionCode
+        versionName releaseVersionName
     }
     buildTypes {
         release { minifyEnabled false }
@@ -42,4 +79,135 @@ dependencies {
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.23.2'
 
     testImplementation 'junit:junit:4.13.2'
+}
+
+// ---------------------------------------------------------------------------
+// Release flow:
+//   ./gradlew releasePlan -PversionName=0.6              check only, nothing written
+//   ./gradlew release -PversionName=0.6                  test + assembleDebug with the
+//                                                        new version, stamp files, commit, tag
+//   -PdryRun=true   validate and build, write/commit nothing
+//   -PskipGit=true  stamp build.gradle and CHANGELOG.md, but do not touch git
+// ---------------------------------------------------------------------------
+def versionExtFile = file('build.gradle')
+
+def stampedVersion = { ->
+    def text = versionExtFile.text
+    def nameMatch = text =~ /releasedVersionName = '([0-9]+\.[0-9]+)'/
+    def codeMatch = text =~ /releasedVersionCode = (\d+)/
+    if (!nameMatch.find() || !codeMatch.find()) {
+        throw new GradleException("cannot read releasedVersion* from $versionExtFile")
+    }
+    return [nameMatch.group(1), codeMatch.group(1) as int]
+}
+
+def planRelease = { ->
+    if (!requestedVersionName) {
+        throw new GradleException(
+            'give the new version, e.g. ./gradlew release -PversionName=0.6 (see CHANGELOG.md)')
+    }
+    def current = stampedVersion()
+    if (requestedVersionName == current[0]) {
+        throw new GradleException(
+            "$requestedVersionName is already released (build ${current[1]}); pick the next version")
+    }
+    if (releaseVersionCode <= current[1]) {
+        throw new GradleException(
+            "version ${requestedVersionName} (build $releaseVersionCode) is not newer than " +
+                "${current[0]} (build ${current[1]})")
+    }
+
+    def tags = runGit(['tag', '-l', "v$requestedVersionName"])
+    if (tags[0] != 0) throw new GradleException("git tag lookup failed: ${tags[1]}")
+    if (tags[1]) throw new GradleException("git tag v$requestedVersionName already exists: ${tags[1]}")
+
+    def status = runGit(['status', '--porcelain'])
+    if (status[0] != 0) throw new GradleException("git status failed: ${status[1]}")
+    if (status[1]) throw new GradleException("commit or stash local changes before a release:\n${status[1]}")
+
+    def head = runGit(['rev-parse', '--short', 'HEAD'])
+    if (head[0] != 0) throw new GradleException("not a git repository? ${head[1]}")
+
+    if (!runGit(['tag', '-l', "v${current[0]}"])[1]) {
+        logger.lifecycle("warning: current version ${current[0]} has no git tag v${current[0]}")
+    }
+    if (releaseVersionCode > current[1] + 1) {
+        logger.lifecycle("note: versionCode jumps ${current[1]} -> $releaseVersionCode")
+    }
+    return [requestedVersionName, releaseVersionCode, current[0], current[1]]
+}
+
+def stampVersionFiles = { String name, int code ->
+    def text = versionExtFile.text
+    def stamped = text
+        .replaceFirst(/releasedVersionCode = \d+/, "releasedVersionCode = $code")
+        .replaceFirst(/releasedVersionName = '[0-9]+\.[0-9]+'/, "releasedVersionName = '$name'")
+    if (stamped == text) throw new GradleException("could not stamp the version into $versionExtFile")
+    versionExtFile.text = stamped
+
+    def changelog = file('CHANGELOG.md')
+    if (!changelog.exists()) throw new GradleException('CHANGELOG.md is missing')
+    def log = changelog.text
+    if (log.contains("## $name ")) {
+        logger.lifecycle("CHANGELOG.md already has a section for $name — fill it in manually")
+    } else {
+        def section = "## $name (build $code) — ${java.time.LocalDate.now()}\n\n" +
+            "- (заполнить: изменения релиза $name)\n\n"
+        def cut = log.indexOf('\n## ')
+        log = cut < 0 ? log + '\n' + section : log.substring(0, cut + 1) + section + log.substring(cut + 1)
+        changelog.text = log
+        logger.lifecycle("CHANGELOG.md: added a section for $name — fill it in before pushing")
+    }
+}
+
+def commitRelease = { String name, int code ->
+    def add = runGit(['add', 'app/build.gradle', 'CHANGELOG.md'])
+    if (add[0] != 0) throw new GradleException("git add failed: ${add[1]}")
+    def commit = runGit(['commit', '-m', "Release $name (build $code)"])
+    if (commit[0] != 0) throw new GradleException("git commit failed: ${commit[1]}")
+    def tag = runGit(['tag', '-a', "v$name", '-m', "scud $name (build $code)"])
+    if (tag[0] != 0) throw new GradleException("git tag failed: ${tag[1]}")
+}
+
+tasks.register('releasePlan') {
+    group = 'scud'
+    description = 'Check a planned release (version growth, free git tag, clean tree): -PversionName=0.6'
+    doLast {
+        def plan = planRelease()
+        logger.lifecycle("release plan: ${plan[2]} (build ${plan[3]}) -> ${plan[0]} (build ${plan[1]})")
+        logger.lifecycle("OK: tag v${plan[0]} is free, working tree is clean")
+    }
+}
+
+tasks.register('release') {
+    group = 'scud'
+    description = 'Release a version: test + assembleDebug with it, stamp build.gradle and CHANGELOG.md, git commit + tag'
+    dependsOn 'test', 'assembleDebug'
+    doFirst {
+        if (!requestedVersionName) {
+            throw new GradleException('give the new version, e.g. ./gradlew release -PversionName=0.6')
+        }
+    }
+    doLast {
+        def plan = planRelease()
+        def name = plan[0]
+        def code = plan[1]
+        logger.lifecycle("built APK reports version ${android.defaultConfig.versionName} " +
+            "(build ${android.defaultConfig.versionCode}) from commit ${runGit(['rev-parse', '--short', 'HEAD'])[1]}")
+        if (flagOn('dryRun')) {
+            logger.lifecycle('dryRun: nothing stamped, nothing committed')
+            return
+        }
+        stampVersionFiles(name, code)
+        if (flagOn('skipGit')) {
+            logger.lifecycle("skipGit: stamped $name (build $code); run git commit and git tag v$name yourself")
+            return
+        }
+        commitRelease(name, code)
+        logger.lifecycle("released $name (build $code), tagged v$name")
+        def remote = runGit(['remote'])[1]
+        logger.lifecycle(remote ?
+            'next: git push && git push --tags' :
+            'no git remote yet: git remote add origin <url>, then git push -u origin main --tags')
+    }
 }
