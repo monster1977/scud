@@ -42,10 +42,17 @@
             android:textSize="14sp" />
 
         <Button
-            android:id="@+id/importButton"
+            android:id="@+id/addPersonButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
+            android:text="@string/add_person_btn" />
+
+        <Button
+            android:id="@+id/importButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:text="@string/import_btn" />
 
         <Button

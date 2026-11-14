@@ -2,9 +2,11 @@ package ru.local.scud.repo
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import androidx.exifinterface.media.ExifInterface
 import ru.local.scud.embed.FaceEmbedder
 import ru.local.scud.face.Aligner
 import ru.local.scud.face.Detector
@@ -151,7 +153,32 @@ class FaceRepository(
             inSampleSize = sample
             inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
         }
-        return android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)
+        val decoded = android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+        return applyExifRotation(decoded, file)
+    }
+
+    /** Camera JPEGs keep pixels unrotated and rely on the EXIF tag; make pixels upright. */
+    private fun applyExifRotation(bitmap: Bitmap, file: File): Bitmap {
+        val orientation = try {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL,
+            )
+        } catch (t: Throwable) {
+            0
+        }
+        val deg = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+        if (deg == 0f) return bitmap
+        val rotated = Bitmap.createBitmap(
+            bitmap, 0, 0, bitmap.width, bitmap.height,
+            Matrix().apply { postRotate(deg) }, true,
+        )
+        if (rotated !== bitmap) bitmap.recycle()
+        return rotated
     }
 
     private fun sanitizeName(raw: String): String =

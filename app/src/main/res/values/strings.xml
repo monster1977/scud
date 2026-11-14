@@ -10,6 +10,17 @@
     <string name="cal_label">Калибровка процента</string>
     <string name="import_btn">Импорт эталонов из папки…</string>
     <string name="reindex_btn">Пересканировать базу</string>
+    <string name="add_person_btn">Добавить человека…</string>
+    <string name="add_person_title">Имя человека</string>
+    <string name="add_person_hint">Имя Фамилия</string>
+    <string name="capture_name_fmt">Добавляем: %1$s</string>
+    <string name="capture_hint">Снимите не менее 2 кадров анфас при хорошем свете</string>
+    <string name="capture_take_btn">Снять</string>
+    <string name="capture_done_btn">Готово</string>
+    <string name="capture_count_fmt">Снимков: %1$d / %2$d</string>
+    <string name="capture_max_fmt">Максимум %1$d снимков</string>
+    <string name="capture_saved_fmt">Добавлено: %1$s (%2$d фото)</string>
+    <string name="name_empty">Укажите имя</string>
     <string name="db_path">Папка базы: %1$s</string>
     <string name="confidence_fmt">Уверенность: %1$d%%</string>
     <string name="sim_fmt">cos: %1$.2f · следующий: %2$s %3$.2f</string>

@@ -3,9 +3,11 @@ package ru.local.scud
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import ru.local.scud.databinding.ActivitySettingsBinding
 import ru.local.scud.repo.FaceRepository
@@ -21,6 +23,22 @@ class SettingsActivity : AppCompatActivity() {
     private val treeLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
             if (uri != null) importAndReindex(uri)
+        }
+
+    private val captureLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != RESULT_OK) return@registerForActivityResult
+            val name = result.data?.getStringExtra(CaptureActivity.RESULT_NAME) ?: return@registerForActivityResult
+            val count = result.data?.getIntExtra(CaptureActivity.RESULT_COUNT, 0) ?: 0
+            runWork { repo ->
+                repo.reindex(progress { done, total, label ->
+                    runOnUiThread { binding.progressText.text = "Индексация $done/$total · $label" }
+                })
+                runOnUiThread {
+                    binding.progressText.text = getString(R.string.capture_saved_fmt, name, count)
+                    Toast.makeText(this, getString(R.string.capture_saved_fmt, name, count), Toast.LENGTH_SHORT).show()
+                }
+            }
         }
 
     private val repository: FaceRepository by lazy {
@@ -52,6 +70,7 @@ class SettingsActivity : AppCompatActivity() {
             updateCalLabel()
         })
 
+        binding.addPersonButton.setOnClickListener { showAddPersonDialog() }
         binding.importButton.setOnClickListener {
             treeLauncher.launch(null)
         }
@@ -65,6 +84,32 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         updateDbInfo()
+    }
+
+    private fun showAddPersonDialog() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.add_person_hint)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.add_person_title))
+            .setView(input)
+            .setPositiveButton(android.R.string.ok) { dialog, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) {
+                    Toast.makeText(this, getString(R.string.name_empty), Toast.LENGTH_SHORT).show()
+                } else {
+                    dialog.dismiss()
+                    captureLauncher.launch(
+                        Intent(this, CaptureActivity::class.java)
+                            .putExtra(CaptureActivity.EXTRA_NAME, name),
+                    )
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun importAndReindex(uri: Uri) {
