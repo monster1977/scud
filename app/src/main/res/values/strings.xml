@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">scud</string>
+    <string name="settings">Настройки</string>
+    <string name="no_face">Лицо не найдено</string>
+    <string name="unknown">Не опознан</string>
+    <string name="empty_db">Эталонов нет — импортируйте базу в настройках</string>
+    <string name="camera_denied">Нет доступа к камере</string>
+    <string name="threshold_label">Порог уверенности</string>
+    <string name="cal_label">Калибровка процента</string>
+    <string name="import_btn">Импорт эталонов из папки…</string>
+    <string name="reindex_btn">Пересканировать базу</string>
+    <string name="db_path">Папка базы: %1$s</string>
+    <string name="confidence_fmt">Уверенность: %1$d%%</string>
+    <string name="sim_fmt">cos: %1$.2f · следующий: %2$s %3$.2f</string>
+    <string name="sim_best_fmt">cos: %1$.2f · %2$s</string>
+    <string name="db_fmt">База: %1$d чел. / %2$d фото</string>
 </resources>
