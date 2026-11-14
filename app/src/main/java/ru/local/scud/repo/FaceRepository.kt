@@ -1,6 +1,7 @@
 package ru.local.scud.repo
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
@@ -81,12 +82,12 @@ class FaceRepository(
         return reembedded
     }
 
-    /** Detect + align + embed one reference photo; null if it has no face. */
+    /** Detect + align + embed one reference photo; null if it has no usable face. */
     private fun embedImage(file: File): FloatArray? {
         val bitmap = decodeDownsampled(file, MAX_REF_DIM) ?: return null
         val face = detector.detectBest(bitmap) ?: return null
         val landmarks = Detector.landmarksOf(face) ?: return null
-        val aligned = aligner.align(bitmap, landmarks, 0, bitmap.width, bitmap.height)
+        val aligned = aligner.align(bitmap, landmarks, 0, bitmap.width, bitmap.height) ?: return null
         return embedder.embed(aligned)
     }
 

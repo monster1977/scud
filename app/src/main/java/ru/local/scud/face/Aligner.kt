@@ -5,7 +5,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.util.Log
+import java.util.Locale
 import kotlin.math.hypot
+import kotlin.math.sqrt
 
 /** Five facial landmarks in the display-rotated image space (ML Kit reports). */
 data class Landmarks(
@@ -29,10 +32,10 @@ data class Landmarks(
  * least-squares similarity transform from the 5 detected landmarks to the
  * insightface ArcFace reference template (112x112 canonical space).
  *
- * ML Kit names landmarks by the subject's anatomy (LEFT_EYE appears on the
- * right side of an unmirrored photo). The insightface template lists the eye
- * that appears on the left of the image first, so we pair template slot 0 with
- * ML Kit's subject-right eye to keep the alignment orientation-preserving.
+ * ML Kit names landmarks by their position IN THE IMAGE (RIGHT_EYE is the eye
+ * on the right side of the image, verified on-device), while insightface lists
+ * the eye appearing on the LEFT of the image first. So template slot 0 pairs
+ * with ML Kit LEFT_EYE, slot 3 with MOUTH_LEFT etc.
  */
 class Aligner {
 
@@ -45,30 +48,39 @@ class Aligner {
         floatArrayOf(70.7299f, 92.2041f), // mouth corner on image right
     )
 
-    /** Warps [source] into an aligned 112x112 face bitmap. */
+    /** Warps [source] into an aligned 112x112 face bitmap; null on implausible fit. */
     fun align(
         source: Bitmap,
         landmarks: Landmarks,
         rotationDegrees: Int,
         rawWidth: Int,
         rawHeight: Int,
-    ): Bitmap {
+    ): Bitmap? {
+        val matrix = rawToAlignedMatrix(landmarks, rotationDegrees, rawWidth, rawHeight) ?: return null
         val out = Bitmap.createBitmap(ALIGNED_SIZE, ALIGNED_SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.BLACK)
-        canvas.concat(rawToAlignedMatrix(landmarks, rotationDegrees, rawWidth, rawHeight))
+        canvas.concat(matrix)
         canvas.drawBitmap(source, 0f, 0f, Paint().apply { isFilterBitmap = true })
         return out
     }
 
-    /** Combined raw -> display -> aligned affine matrix. */
+    /** Combined raw -> display -> aligned affine matrix; null when the similarity
+     *  fit scale diverges from the eye-distance-implied scale (garbled landmarks). */
     fun rawToAlignedMatrix(
         landmarks: Landmarks,
         rotationDegrees: Int,
         rawWidth: Int,
         rawHeight: Int,
-    ): Matrix {
+    ): Matrix? {
         val toAligned = fitSimilarity(template, detectedPoints(landmarks)) // display -> aligned
+        val fitScale = kotlin.math.hypot(toAligned[0].toDouble(), toAligned[3].toDouble())
+        val expected = TEMPLATE_EYE_DIST / landmarks.interEyeDistance
+        if (fitScale !in expected * 0.4..expected * 2.5) {
+            Log.w(TAG, "implausible fit scale %.3f vs expected %.3f (eyeDist=%.1f)".format(
+                Locale.US, fitScale, expected, landmarks.interEyeDistance))
+            return null
+        }
         val toDisplay = rotationMatrix(rotationDegrees, rawWidth, rawHeight) // raw -> display
         val combined = Matrix()
         combined.setValues(toAligned)
@@ -77,11 +89,11 @@ class Aligner {
     }
 
     private fun detectedPoints(l: Landmarks) = arrayOf(
+        floatArrayOf(l.leftEyeX, l.leftEyeY),   // appears-left (ML Kit image-left)
         floatArrayOf(l.rightEyeX, l.rightEyeY),
-        floatArrayOf(l.leftEyeX, l.leftEyeY),
         floatArrayOf(l.noseX, l.noseY),
-        floatArrayOf(l.mouthRightX, l.mouthRightY),
         floatArrayOf(l.mouthLeftX, l.mouthLeftY),
+        floatArrayOf(l.mouthRightX, l.mouthRightY),
     )
 
     private fun rotationMatrix(deg: Int, w: Int, h: Int): FloatArray =
@@ -138,5 +150,7 @@ class Aligner {
 
     companion object {
         const val ALIGNED_SIZE = 112
+        private const val TAG = "Aligner"
+        private const val TEMPLATE_EYE_DIST = 35.2372
     }
 }

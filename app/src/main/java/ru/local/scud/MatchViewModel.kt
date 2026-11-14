@@ -114,6 +114,13 @@ class MatchViewModel(app: Application) : AndroidViewModel(app) {
         val aligned = aligner.align(
             bitmap, landmarks, image.imageInfo.rotationDegrees, image.width, image.height,
         )
+        if (aligned == null) {
+            _state.value = MatchState(
+                status = RecognitionStatus.NO_FACE,
+                dbPersons = stats.first, dbImages = stats.second,
+            )
+            return
+        }
         val embedding = embedder.embed(aligned)
 
         val candidates = Matcher.bestPerName(
