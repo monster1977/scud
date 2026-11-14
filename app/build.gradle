@@ -145,7 +145,7 @@ def stampVersionFiles = { String name, int code ->
     if (stamped == text) throw new GradleException("could not stamp the version into $versionExtFile")
     versionExtFile.text = stamped
 
-    def changelog = file('CHANGELOG.md')
+    def changelog = new File(rootDir, 'CHANGELOG.md')
     if (!changelog.exists()) throw new GradleException('CHANGELOG.md is missing')
     def log = changelog.text
     if (log.contains("## $name ")) {
