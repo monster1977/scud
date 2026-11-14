@@ -54,6 +54,8 @@ class SettingsActivity : AppCompatActivity() {
         prefs.thresholdPct // touch to materialize lazy prefs
         prefs.calCoef
 
+        binding.versionText.text = getString(R.string.app_version_fmt, Version.NAME, Version.CODE)
+
         binding.thresholdSeekBar.max = 60 // 30..90 percent
         binding.thresholdSeekBar.progress = prefs.thresholdPct - 30
         updateThresholdLabel()

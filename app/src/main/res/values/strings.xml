@@ -32,6 +32,7 @@
     <string name="capture_max_fmt">Максимум %1$d снимков</string>
     <string name="capture_saved_fmt">Добавлено: %1$s (%2$d фото)</string>
     <string name="name_empty">Укажите имя</string>
+    <string name="app_version_fmt">Версия: %1$s (сборка %2$d)</string>
     <string name="db_path">Папка базы: %1$s</string>
     <string name="confidence_fmt">Уверенность: %1$d%%</string>
     <string name="sim_fmt">cos: %1$.2f · следующий: %2$s %3$.2f</string>

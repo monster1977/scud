@@ -7,8 +7,8 @@ android {
         applicationId 'ru.local.scud'
         minSdk 24   // Android 7.0 (Nougat) and above
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 5      // monotonic build number: 0.1->1 … 0.5->5, 1.0->10
+        versionName '0.5'  // user-visible version, see CHANGELOG.md and git tags
     }
     buildTypes {
         release { minifyEnabled false }
@@ -18,7 +18,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
-    buildFeatures { viewBinding true }
+    buildFeatures { viewBinding true; buildConfig true }
     lint { abortOnError true }
 }
 
