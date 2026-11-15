@@ -3,6 +3,33 @@
 Формат версий: `MAJOR.MINOR` (user-visible `versionName`), `versionCode` — монотонный номер
 сборки (0.1→1, 0.5→5, 1.0→10). Каждый релиз помечается git-тегом `v<versionName>`.
 
+## 0.7 (сборка 7) — 2026-11-15
+
+При опознавании человека на телефонном вебхук отправляется HTML-сообщение.
+
+- Новый пакет `ru.local.scud.notify`: `HtmlPush` (POST на адрес), `HtmlMessage` (HTML-тело и
+  заголовки), `Webhook` (проверка адреса), `VisitPolicy` (одно сообщение за визит)
+- Тело — `Content-Type: text/html; charset=utf-8`: имя жирным, уверенность в %, время,
+  косинус, следующий кандидат, размер базы. Имя HTML-экранировано (в тесте проверяется
+  `<script>alert(1)</script>`)
+- Машиночитаемые заголовки: `X-Scud-Event` (visit/test), `X-Scud-Name` (percent-encoded),
+  `X-Scud-Percent`, `X-Scud-Similarity`, `X-Scud-Alt-Name`, `X-Scud-Alt-Similarity`,
+  `X-Scud-Time` (ISO), `X-Scud-Persons`, `X-Scud-Images`, `X-Scud-App`, `User-Agent: scud/<version>`
+- Правило «один раз за визит» вынесено в `VisitPolicy` (повтор того же имени не раньше
+  чем через 45 с, `personLost()` снимает запрет) — его использует и озвучка: у
+  `VoiceAnnouncer` больше нет собственных `lastSpoken`/`lastSpokenAt`
+- Настройки → «Отправка на сервер»: чекбокс, поле адреса, «Сохранить адрес»,
+  «Отправить проверку» и подсказка с адресом и счётчиком проверок/ошибок. Адрес без
+  `http://` понимается как http://, поле сохраняется и при уходе из него
+- Отправка на отдельном потоке: таймауты 6/8 с, не больше 3 сообщений в очереди (распознавание
+  не ждёт сервер), ошибка показывается один раз до первой успешной отправки
+- Манифест: разрешение `INTERNET` и `res/xml/network_security_config.xml` (вебхук в локальной
+  сети обычно работает по http)
+- `MainActivity`: `ensurePush()` / `syncPush()` / `pushVisit()` в `render()`, `shutdown()` в `onDestroy()`
+- Проверено на устройстве: HTTP 200 и от кнопки «Отправить проверку», и при живом опознавании
+  (`X-Scud-Event: visit`, `X-Scud-Name: %D0%96%D1%83%D0%BA%D0%BE%D0%B2…`)
+- Тесты: `VisitPolicyTest`, `HtmlMessageTest`, `WebhookTest`
+
 ## 0.6 (сборка 6) — 2026-11-14
 
 Голос: выбор движка и конкретного голоса. Озвучка работает офлайн.

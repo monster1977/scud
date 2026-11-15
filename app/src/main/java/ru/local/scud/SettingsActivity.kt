@@ -37,6 +37,12 @@ class SettingsActivity : AppCompatActivity() {
     /** Short-lived announcer used to let the user hear a voice chosen in Settings. */
     private var testVoice: ru.local.scud.voice.VoiceAnnouncer? = null
 
+    /** Short-lived pusher used by the «Отправить проверку» button. */
+    private var testPush: ru.local.scud.notify.HtmlPush? = null
+
+    /** Last known DB size, reused by the push test message (read on the main thread). */
+    private var dbStats: Pair<Int, Int> = 0 to 0
+
     private val treeLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
             if (uri != null) importAndReindex(uri)
@@ -73,6 +79,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.versionText.text = getString(R.string.app_version_fmt, Version.NAME, Version.CODE)
         setupVoiceEngineSpinner()
+        setupPush()
 
         binding.thresholdSeekBar.max = 60 // 30..90 percent
         binding.thresholdSeekBar.progress = prefs.thresholdPct - 30
@@ -281,6 +288,111 @@ class SettingsActivity : AppCompatActivity() {
         announcer.sayNow(getString(R.string.voice_test_phrase))
     }
 
+    private fun setupPush() {
+        binding.pushEnabledCheck.isChecked = prefs.pushEnabled
+        binding.pushUrlInput.setText(prefs.pushUrl)
+        binding.pushHint.text = pushStatusText()
+
+        binding.pushEnabledCheck.setOnCheckedChangeListener { _, checked ->
+            prefs.pushEnabled = checked
+            binding.pushHint.text = pushStatusText()
+        }
+
+        // Leaving the field stores what was typed, so a typed address is not lost on Back.
+        binding.pushUrlInput.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) savePushUrl(announce = false)
+        }
+        binding.pushSaveButton.setOnClickListener { savePushUrl(announce = true) }
+        binding.pushTestButton.setOnClickListener {
+            if (savePushUrl(announce = false)) sendPushTest()
+        }
+    }
+
+    /** @return true when the typed address is usable and stored. */
+    private fun savePushUrl(announce: Boolean): Boolean {
+        val raw = binding.pushUrlInput.text.toString()
+        ru.local.scud.notify.Webhook.problem(raw)?.let { problem ->
+            if (announce || raw.isNotBlank()) {
+                binding.pushHint.text = getString(R.string.push_url_invalid_fmt, problem)
+            }
+            return false
+        }
+        val url = ru.local.scud.notify.Webhook.normalize(raw)
+        if (url == prefs.pushUrl) {
+            if (announce) binding.pushHint.text = getString(R.string.push_on_fmt, url)
+            return true
+        }
+        prefs.pushUrl = url
+        if (binding.pushUrlInput.text.toString() != url) binding.pushUrlInput.setText(url)
+        if (announce) binding.pushHint.text = getString(R.string.push_saved_fmt, url)
+        return true
+    }
+
+    private fun pushStatusText(): String {
+        val url = ru.local.scud.notify.Webhook.normalize(prefs.pushUrl)
+        return when {
+            url.isEmpty() && !prefs.pushEnabled ->
+                getString(R.string.push_off_fmt, getString(R.string.push_not_set))
+            url.isEmpty() -> getString(R.string.push_not_set)
+            !prefs.pushEnabled -> getString(R.string.push_off_fmt, url)
+            else -> getString(R.string.push_on_fmt, url) + " · " + getString(
+                R.string.push_counters_fmt,
+                testPush?.sentCount ?: 0,
+                testPush?.errorCount ?: 0,
+            )
+        }
+    }
+
+    /** Posts one test message so the user can see the webhook works before a real visit. */
+    private fun sendPushTest() {
+        val url = ru.local.scud.notify.Webhook.normalize(prefs.pushUrl)
+        ru.local.scud.notify.Webhook.problem(url)?.let { problem ->
+            binding.pushHint.text = getString(R.string.push_url_invalid_fmt, problem)
+            return
+        }
+
+        testPush?.shutdown()
+
+        // Holder breaks the "pusher refers to itself" cycle: callbacks resolve it at call time.
+        var created: ru.local.scud.notify.HtmlPush? = null
+        val pusher = ru.local.scud.notify.HtmlPush(
+            url,
+            getString(R.string.app_name),
+            Version.NAME,
+            onProblem = { problem ->
+                val self = created
+                runOnUiThread {
+                    if (self != null && testPush === self) {
+                        binding.pushHint.text = getString(R.string.push_problem_fmt, problem)
+                    }
+                }
+            },
+            onSent = { _, code ->
+                val self = created
+                runOnUiThread {
+                    if (self != null && testPush === self) {
+                        binding.pushHint.text = getString(R.string.push_sent_fmt, code, url) +
+                            " · " + getString(
+                                R.string.push_counters_fmt, self.sentCount, self.errorCount,
+                            )
+                    }
+                }
+            },
+        )
+        created = pusher
+        testPush = pusher
+        binding.pushHint.text = "отправляю проверку на $url…"
+        pusher.sendTest(testVisitInfo())
+    }
+
+    private fun testVisitInfo() = ru.local.scud.notify.VisitInfo(
+        name = getString(R.string.push_test_name),
+        percent = 100,
+        similarity = 1f,
+        dbPersons = dbStats.first,
+        dbImages = dbStats.second,
+    )
+
     private fun showAddPersonDialog() {
         val input = EditText(this).apply {
             hint = getString(R.string.add_person_hint)
@@ -339,6 +451,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun updateDbInfo() {
         val (persons, images) = repository.stats()
+        dbStats = persons to images
         binding.dbInfo.text =
             getString(R.string.db_path, repository.rootDir.absolutePath) +
                 "\nЛюдей: $persons · Фотографий: $images"
@@ -368,6 +481,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         testVoice?.shutdownDelayed(0)
+        testPush?.shutdown()
         workExecutor.shutdown()
     }
 

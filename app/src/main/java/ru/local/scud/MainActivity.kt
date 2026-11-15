@@ -3,6 +3,7 @@ package ru.local.scud
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Log
 import android.util.Size
 import android.view.Menu
 import android.view.MenuItem
@@ -59,6 +60,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** HTTP push is bound lazily and only while a webhook address is configured. */
+    private var push: ru.local.scud.notify.HtmlPush? = null
+
+    /** Null when pushing is switched off or no address is set. */
+    private fun ensurePush(): ru.local.scud.notify.HtmlPush? {
+        if (!prefs.pushEnabled) return null
+        val wanted = ru.local.scud.notify.Webhook.normalize(prefs.pushUrl)
+        if (wanted.isEmpty()) return null
+
+        val current = push
+        if (current != null) {
+            if (current.url == wanted) return current
+            current.shutdown()
+            push = null // address changed in Settings: start over with the new one
+        }
+        return ru.local.scud.notify.HtmlPush(
+            wanted,
+            getString(R.string.app_name),
+            Version.NAME,
+            onProblem = { problem ->
+                runOnUiThread { Toast.makeText(this, problem, Toast.LENGTH_LONG).show() }
+            },
+            onSent = { info, code -> Log.i("HtmlPush", "HTTP $code for '${info.name}'") },
+        ).also { push = it }
+    }
+
+    /** Drops the pusher when the address was removed or pushing switched off in Settings. */
+    private fun syncPush() {
+        val current = push ?: return
+        val wanted = ru.local.scud.notify.Webhook.normalize(prefs.pushUrl)
+        if (!prefs.pushEnabled || wanted.isEmpty() || current.url != wanted) {
+            current.shutdown()
+            push = null
+        }
+    }
+
+    private fun pushVisit(state: MatchState) {
+        val name = state.name ?: return
+        val pusher = ensurePush() ?: return
+        pusher.push(
+            ru.local.scud.notify.VisitInfo(
+                name = name,
+                percent = state.percent,
+                similarity = state.sim,
+                altName = state.altName,
+                altSimilarity = state.altSim,
+                dbPersons = state.dbPersons,
+                dbImages = state.dbImages,
+            ),
+        )
+    }
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
@@ -100,6 +153,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         viewModel.reloadIndex() // pick up DB changes made in Settings
         syncVoiceEngine() // pick up a TTS engine chosen in Settings
+        syncPush() // pick up a webhook address set (or cleared) in Settings
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -146,6 +200,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         voice?.shutdown()
+        push?.shutdown()
     }
 
     private fun startCamera() {
@@ -183,12 +238,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(state: MatchState) {
-        if (prefs.voiceEnabled) {
-            if (state.status == RecognitionStatus.MATCHED) {
-                ensureVoice().announce(state.name)
-            } else if (voiceStarted) {
-                voice?.personLost() // the next person in frame is announced right away
-            }
+        if (state.status == RecognitionStatus.MATCHED) {
+            if (prefs.voiceEnabled) ensureVoice().announce(state.name)
+            pushVisit(state) // one message per visit, the same rule as the spoken name
+        } else {
+            if (voiceStarted) voice?.personLost() // the next person in frame is announced right away
+            push?.personLost() // and reported to the server right away
         }
         binding.matchName.text = when (state.status) {
             RecognitionStatus.MATCHED -> state.name

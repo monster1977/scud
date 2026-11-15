@@ -34,6 +34,16 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_VOICE_NAME, "") ?: ""
         set(v) = sp.edit().putString(KEY_VOICE_NAME, v).apply()
 
+    /** POST an HTML message to [pushUrl] whenever a person is recognized. */
+    var pushEnabled: Boolean
+        get() = sp.getBoolean(KEY_PUSH_ENABLED, false)
+        set(v) = sp.edit().putBoolean(KEY_PUSH_ENABLED, v).apply()
+
+    /** Webhook address; empty means "nowhere" (no message is sent even when enabled). */
+    var pushUrl: String
+        get() = sp.getString(KEY_PUSH_URL, "") ?: ""
+        set(v) = sp.edit().putString(KEY_PUSH_URL, v.trim()).apply()
+
     val rawThreshold: Float get() = thresholdPct / 100f
 
     companion object {
@@ -45,5 +55,7 @@ class Prefs(context: Context) {
         private const val KEY_VOICE = "voice_enabled"
         private const val KEY_VOICE_ENGINE = "voice_engine_package"
         private const val KEY_VOICE_NAME = "voice_name"
+        private const val KEY_PUSH_ENABLED = "push_enabled"
+        private const val KEY_PUSH_URL = "push_url"
     }
 }

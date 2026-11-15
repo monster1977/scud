@@ -5,6 +5,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
+import ru.local.scud.notify.VisitPolicy
 import java.util.Locale
 
 /**
@@ -15,8 +16,9 @@ import java.util.Locale
  * the system default engine.
  *
  * Announcement policy: a name is spoken once; the same name is repeated only after
- * [REPEAT_COOLDOWN_MS], while [personLost] (nobody recognized) arms the next sighting
- * immediately. A new name interrupts the previous utterance (QUEUE_FLUSH).
+ * [VisitPolicy.REPEAT_COOLDOWN_MS], while [personLost] (nobody recognized) arms the next
+ * sighting immediately — the same rule the HTTP push uses. A new name interrupts the previous
+ * utterance (QUEUE_FLUSH).
  */
 class VoiceAnnouncer(
     context: Context,
@@ -37,8 +39,8 @@ class VoiceAnnouncer(
     private var language: Locale? = null
     private var voiceName: String? = null
 
-    private var lastSpoken: String? = null
-    private var lastSpokenAt = 0L
+    /** One announcement per sighting, shared rule with [ru.local.scud.notify.HtmlPush]. */
+    private val visits = VisitPolicy()
 
     private var lastErrorCode = 0
     private var problemReported = false
@@ -182,15 +184,14 @@ class VoiceAnnouncer(
         if (!ready) return
 
         val now = System.currentTimeMillis()
-        if (name == lastSpoken && now - lastSpokenAt < REPEAT_COOLDOWN_MS) return
+        if (!visits.shouldReport(name, now)) return
 
         val text = speechText(name)
         if (text.isBlank()) {
             Log.w(TAG, "name '$name' has nothing speakable")
             return
         }
-        lastSpoken = name
-        lastSpokenAt = now
+        visits.reported(name, now)
 
         val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "scud-$now")
         if (result != TextToSpeech.SUCCESS) {
@@ -208,7 +209,7 @@ class VoiceAnnouncer(
             pendingSay = text // spoken as soon as the engine finishes binding
             return
         }
-        lastSpoken = null
+        visits.personLost()
         speakNow(tts, text)
     }
 
@@ -229,10 +230,7 @@ class VoiceAnnouncer(
     }
 
     /** Nobody is recognized now: the next recognized person is announced at once. */
-    fun personLost() {
-        lastSpoken = null
-        lastSpokenAt = 0L
-    }
+    fun personLost() = visits.personLost()
 
     /** Null when voice output works; otherwise a human readable reason. */
     fun availabilityError(): String? {
@@ -251,8 +249,7 @@ class VoiceAnnouncer(
 
     fun stopSpeaking() {
         engine?.stop()
-        lastSpoken = null
-        lastSpokenAt = 0L
+        visits.personLost()
     }
 
     fun shutdown() {
@@ -275,7 +272,6 @@ class VoiceAnnouncer(
 
     private companion object {
         const val TAG = "VoiceAnnouncer"
-        const val REPEAT_COOLDOWN_MS = 45_000L
         val RUSSIAN = Locale("ru", "RU")
     }
 }
