@@ -6,8 +6,8 @@ plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
 //   0.1 -> 1, 0.5 -> 5, 0.6 -> 6, 1.0 -> 10; every release is tagged v<versionName>.
 // ---------------------------------------------------------------------------
 ext {
-    releasedVersionName = '0.6'
-    releasedVersionCode = 6
+    releasedVersionName = '0.7'
+    releasedVersionCode = 7
 }
 
 def versionCodeFor = { String name ->
